@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>发到群聊</title>
+  <link rel="stylesheet" href="./css/chat.css">
+  <style>
+    html, body { height: auto; background: transparent; }
+    #wrap { padding: 4px 2px 8px; }
+    #wrap p { margin: 0 0 8px; }
+    #s-text { width: 100%; resize: vertical; min-height: 64px; }
+    #s-card { font-weight: 600; overflow-wrap: anywhere; }
+    .line { justify-content: flex-end; }
+  </style>
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+  <div id="wrap">
+    <p class="muted">这条消息会带上这张卡片的链接：</p>
+    <p id="s-card">…</p>
+    <textarea id="s-text" rows="3" maxlength="4000" placeholder="写给同事的话，例如：体检结果到了，请看一下"></textarea>
+    <p id="s-msg" class="warn" hidden></p>
+    <div class="line">
+      <button id="s-send" class="primary" disabled>发到群聊</button>
+    </div>
+  </div>
+  <script src="./js/config.js"></script>
+  <script src="./js/core.js"></script>
+  <script src="./js/send.js"></script>
+</body>
+</html>

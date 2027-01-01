@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>办公室聊天</title>
+  <link rel="stylesheet" href="./css/chat.css">
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+  <div id="app">
+
+    <div id="screen-loading" class="screen">
+      <p class="muted">正在连接…</p>
+    </div>
+
+    <div id="screen-setup" class="screen" hidden>
+      <div class="card">
+        <h2>第一次设置（只需一次，全所共用）</h2>
+        <p>请管理员到 Trello 的 Power-Up 管理页（trello.com/power-ups/admin），打开这个插件的 <b>Trello Auth</b> 一页，复制 <b>API key</b>，粘贴到下面。</p>
+        <p class="muted">API key 是 32 位的字母和数字。旁边的 Secret 不要粘贴，也不要给任何人。</p>
+        <div class="line">
+          <input id="setup-key" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="粘贴 API key">
+          <button id="setup-save" class="primary">保存</button>
+        </div>
+        <p id="setup-msg" class="warn" hidden></p>
+      </div>
+    </div>
+
+    <div id="screen-auth" class="screen" hidden>
+      <div class="card">
+        <h2>需要你授权一次</h2>
+        <p>授权后，聊天窗口才能用你自己的名字，把消息存成 Trello 卡片上的评论。以后不用再点。</p>
+        <p id="auth-note" class="warn" hidden></p>
+        <div class="line">
+          <button id="auth-go" class="primary">授权</button>
+        </div>
+        <div id="auth-manual" hidden>
+          <hr>
+          <p><b>弹窗没成功？改用手动方式：</b></p>
+          <ol>
+            <li><a id="auth-manual-link" href="#" target="_blank" rel="noopener noreferrer">点这里打开 Trello 授权页</a>，点 Allow。</li>
+            <li>页面上会显示一长串字符，全部复制，粘贴到下面，点“确认”。</li>
+          </ol>
+          <div class="line">
+            <input id="auth-manual-input" type="password" autocomplete="off" spellcheck="false" maxlength="320" placeholder="粘贴那一长串字符">
+            <button id="auth-manual-save">确认</button>
+          </div>
+          <p class="muted">这串字符等于你的 Trello 通行证，只粘贴在这里，不要发给别人。</p>
+          <p class="muted" id="auth-origin-hint"></p>
+        </div>
+      </div>
+    </div>
+
+    <div id="screen-error" class="screen" hidden>
+      <div class="card">
+        <h2 id="error-title">出了点问题</h2>
+        <p id="error-text"></p>
+        <div class="line">
+          <button id="error-retry" class="primary">重试</button>
+          <button id="error-reauth" hidden>重新授权</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="screen-chat" hidden>
+      <div id="demo-banner" hidden>演示模式：现在不在 Trello 里，消息不会保存。</div>
+      <div id="msgs" role="log" aria-live="polite" tabindex="0"></div>
+      <button id="newpill" hidden></button>
+
+      <div id="picker" hidden>
+        <div class="picker-head">
+          <input id="picker-input" type="text" autocomplete="off" spellcheck="false" maxlength="80">
+          <button id="picker-close" title="关闭" aria-label="关闭">✕</button>
+        </div>
+        <div id="picker-list" role="listbox"></div>
+      </div>
+
+      <div id="composer">
+        <div id="chips"></div>
+        <div class="row">
+          <button id="btn-card" title="选中客户的 Trello 卡片，消息会带上卡片链接">＋ 客户卡片</button>
+          <button id="btn-at" title="提醒某位同事（对方会收到 Trello 通知）">@</button>
+          <textarea id="input" rows="1" maxlength="4000" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+          <button id="btn-send" class="primary">发送</button>
+        </div>
+        <div id="statusbar">
+          <span id="status" class="muted"></span>
+          <span class="spacer"></span>
+          <a id="open-card" href="#" target="_blank" rel="noopener noreferrer">在 Trello 里看全部记录</a>
+          <button id="btn-sound" class="link"></button>
+          <button id="btn-signout" class="link">退出授权</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <script src="./js/config.js"></script>
+  <script src="./js/core.js"></script>
+  <script src="./js/chat.js"></script>
+</body>
+</html>
