@@ -7,6 +7,8 @@
   var POLL = Math.max(2000, CFG.pollMs || 4000);
   var PAGE = 50;
   var MAX_ATTACH = 5;
+  var MAX_FILES = 4;
+  var MAX_BYTES = 10 * 1024 * 1024;
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -26,7 +28,7 @@
     lastRead: null, firstUnreadId: null, savedRead: null, savedAt: 0,
     members: [], byUser: {}, people: {},
     cards: null, cardsAt: 0, cardsLoading: null,
-    attached: [],
+    attached: [], files: [],
     pollTimer: null, fails: 0, ticks: 0, stopped: true,
     oldestReached: true, loadingMore: false,
     unseen: 0, sound: true, status: '',
@@ -34,6 +36,7 @@
     signoutArmed: false
   };
   var avatarOk = {};
+  var imgCache = {};
 
   /* ---------- 画面切换 ---------- */
 
@@ -69,6 +72,7 @@
     if (err.status === 401) return 'Trello 不接受这次授权（401）。';
     if (err.status === 404) return 'Trello 说找不到（404）。';
     if (err.status === 429) return '请求太频繁，Trello 要求稍后再试（429）。';
+    if (err.status === 413) return '图片太大，Trello 不收。';
     return 'Trello 返回了错误 ' + err.status + '。';
   }
 
@@ -250,11 +254,70 @@
     return a;
   }
 
+  // 取回并缓存一张 Trello 附件图片。取不到时记为失败，改成显示一个可以点开的链接。
+  function loadImage(url) {
+    var c = imgCache[url];
+    if (c) return c.promise || Promise.resolve(c);
+    c = imgCache[url] = { state: 'loading', src: null, promise: null };
+    c.promise = OC.api.fetchImage(S.cred, url).then(function (blob) {
+      if (!blob || !/^image\//.test(blob.type) || blob.size > 2 * MAX_BYTES) throw new Error('bad');
+      c.src = URL.createObjectURL(blob);
+      c.state = 'ok';
+      return c;
+    }).catch(function () { c.state = 'failed'; return c; });
+    return c.promise;
+  }
+
+  function picEl(src, label) {
+    var img = new Image();
+    img.className = 'pic';
+    img.alt = label || '';
+    var stick = nearBottom();
+    img.onload = function () {
+      if (stick) { var b = $('msgs'); b.scrollTop = b.scrollHeight; }
+    };
+    img.src = src;
+    return img;
+  }
+
+  function imageEl(seg) {
+    var a = el('a', 'imgwrap');
+    a.href = seg.url.replace(/^https:\/\/api\.trello\.com\/1\//, 'https://trello.com/1/');
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.title = seg.label + '（点开看原图）';
+
+    function asImg(src) { a.textContent = ''; a.className = 'imgwrap'; a.appendChild(picEl(src, seg.label)); }
+    function asLink() { a.textContent = '🖼 ' + seg.label + '（点开看）'; a.className = 'chip piclink'; }
+
+    var c = imgCache[seg.url];
+    if (c && c.state === 'ok') asImg(c.src);
+    else if (demo || (c && c.state === 'failed')) asLink();
+    else {
+      a.appendChild(el('span', 'picwait', '🖼 ' + seg.label + ' …'));
+      loadImage(seg.url).then(function (r) {
+        if (!a.isConnected) return;
+        if (r.state === 'ok') asImg(r.src); else asLink();
+      });
+    }
+    return a;
+  }
+
   function fillBubble(b, text) {
-    OC.parse(text).forEach(function (s) {
+    var segs = OC.parse(text);
+    // 图片单独占一行，前后多余的换行去掉
+    segs.forEach(function (s, i) {
+      if (s.type !== 'image') return;
+      var p = segs[i - 1], n = segs[i + 1];
+      if (p && p.type === 'text') p.text = p.text.replace(/\s+$/, '');
+      if (n && n.type === 'text') n.text = n.text.replace(/^\s+/, '');
+    });
+    segs.forEach(function (s) {
       var a;
       if (s.type === 'text') {
-        b.appendChild(document.createTextNode(s.text));
+        if (s.text) b.appendChild(document.createTextNode(s.text));
+      } else if (s.type === 'image') {
+        b.appendChild(imageEl(s));
       } else if (s.type === 'card' || s.type === 'link') {
         a = el('a', s.type === 'card' ? 'chip' : null, s.label);
         a.href = s.url;
@@ -282,6 +345,15 @@
     var bubble = el('div', 'bubble');
     bubble.title = OC.hm(m.date);
     fillBubble(bubble, m.text);
+    // 还在上传的图片（或演示模式里的图片）直接用本机的预览
+    (m.localImages || []).forEach(function (li) {
+      var w = el('span', 'imgwrap');
+      w.appendChild(picEl(li.src, li.name));
+      bubble.appendChild(w);
+    });
+    if (m.pending && !m.failed && m.files && m.files.length) {
+      bubble.appendChild(el('span', 'edited', '正在上传…'));
+    }
     if (m.edited) bubble.appendChild(el('span', 'edited', '已编辑'));
     body.appendChild(bubble);
     if (m.failed) {
@@ -487,25 +559,50 @@
   function send() {
     var input = $('input');
     var raw = input.value.replace(/\s+$/, '');
-    if (!raw.trim() && !S.attached.length) return;
+    if (!raw.trim() && !S.attached.length && !S.files.length) return;
     var links = S.attached.map(function (c) {
       return '[' + OC.escLabel(c.name) + '](' + c.shortUrl + ')';
     }).join(' ');
     var text = links ? (raw.trim() ? links + (raw.indexOf('\n') !== -1 ? '\n' : ' ') + raw : links) : raw;
     var known = {};
     Object.keys(S.byId).forEach(function (id) { known[id] = true; });
+    var files = S.files.slice();
     var p = {
       id: 'p' + (++S.seq), text: text, date: Date.now(),
       authorId: S.me.id, author: S.me, pending: true, failed: false,
-      known: known, tried: false
+      known: known, tried: false, files: files, finalText: files.length ? null : text,
+      localImages: files.map(function (f) { return { name: f.name, src: f.thumb }; })
     };
     S.pending.push(p);
     input.value = '';
     S.attached = [];
+    S.files = [];
     renderChips();
     autosize();
     render({ bottom: true });
     deliver(p);
+  }
+
+  // 先把图片一张张传上去（传过的不再传），再发这条消息。
+  function uploadAll(p) {
+    var chain = Promise.resolve();
+    (p.files || []).forEach(function (f) {
+      chain = chain.then(function () {
+        if (f.md) return null;
+        return OC.api.attach(S.cred, S.card.id, f.file, f.name).then(function (att) {
+          if (!att || !att.url) throw new OC.ApiError(0, 'no-url');
+          f.md = OC.imageMd(f.name, att.url);
+          var seg = OC.parse(f.md)[0];
+          if (seg && seg.type === 'image') imgCache[seg.url] = { state: 'ok', src: f.thumb, promise: null };
+        });
+      });
+    });
+    return chain.then(function () {
+      if (p.files && p.files.length) {
+        var imgs = p.files.map(function (f) { return f.md; }).join('\n');
+        p.finalText = p.text ? p.text + '\n' + imgs : imgs;
+      }
+    });
   }
 
   function deliver(p) {
@@ -515,17 +612,20 @@
       setTimeout(function () {
         S.pending = S.pending.filter(function (x) { return x !== p; });
         var m = { id: 'd' + p.id, text: p.text, date: p.date, iso: new Date(p.date).toISOString(),
-          authorId: S.me.id, author: S.me, edited: false };
+          authorId: S.me.id, author: S.me, edited: false, localImages: p.localImages };
         S.byId[m.id] = m; S.msgs.push(m);
         render({ bottom: true });
       }, 250);
       return;
     }
-    var pre = p.tried ? alreadyPosted(p) : Promise.resolve(false);
+    // 重发之前先核对上一次是否其实已经发到；图片还没传完的那种情况不可能已经发到
+    var pre = (p.tried && p.finalText != null) ? alreadyPosted(p) : Promise.resolve(false);
     p.tried = true;
     pre.then(function (found) {
       if (found) return null;
-      return OC.api.postComment(S.cred, S.card.id, p.text);
+      return uploadAll(p).then(function () {
+        return OC.api.postComment(S.cred, S.card.id, p.finalText);
+      });
     }).then(function (action) {
       S.pending = S.pending.filter(function (x) { return x !== p; });
       if (action && action.id) {
@@ -542,7 +642,7 @@
       markRead();
     }).catch(function (err) {
       p.failed = true;
-      p.err = describe(err);
+      p.err = (err && err.message === 'no-url') ? 'Trello 没有返回图片地址。' : describe(err);
       render({});
       if (err && err.status === 401) {
         stopPolling();
@@ -556,9 +656,26 @@
     return OC.api.comments(S.cred, S.card.id, { limit: PAGE }).then(function (actions) {
       reconcile(actions || []);
       return S.msgs.some(function (m) {
-        return isMine(m) && m.text === p.text && !m.viaPost && !(p.known && p.known[m.id]);
+        return isMine(m) && m.text === p.finalText && !m.viaPost && !(p.known && p.known[m.id]);
       });
     }).catch(function () { return false; });
+  }
+
+  function addImages(list) {
+    var msg = '';
+    [].forEach.call(list || [], function (file) {
+      if (!OC.IMG_TYPES[file.type]) { msg = '只能发 PNG、JPG、GIF、WebP 图片。'; return; }
+      if (file.size > MAX_BYTES) { msg = '图片超过 10 MB，发不了。'; return; }
+      if (S.files.length >= MAX_FILES) { msg = '一条消息最多 ' + MAX_FILES + ' 张图片。'; return; }
+      var name = OC.cleanFileName(file.name, file.type, new Date());
+      var n = 2;
+      var base = name.replace(/\.[a-z]+$/, ''), ext = name.slice(base.length);
+      while (S.files.some(function (f) { return f.name === name; })) { name = base + '-' + (n++) + ext; }
+      S.files.push({ file: file, name: name, thumb: URL.createObjectURL(file), md: null });
+    });
+    renderChips();
+    setStatus(msg);
+    $('input').focus();
   }
 
   function autosize() {
@@ -590,6 +707,23 @@
       x.title = '去掉这张卡片';
       x.addEventListener('click', function () {
         S.attached = S.attached.filter(function (y) { return y !== c; });
+        renderChips();
+      });
+      a.appendChild(x);
+      box.appendChild(a);
+    });
+    S.files.forEach(function (f) {
+      var a = el('span', 'att pic');
+      var im = new Image();
+      im.alt = '';
+      im.src = f.thumb;
+      a.appendChild(im);
+      a.appendChild(el('span', null, f.name));
+      var x = el('button', null, '✕');
+      x.title = '去掉这张图片';
+      x.addEventListener('click', function () {
+        S.files = S.files.filter(function (y) { return y !== f; });
+        try { URL.revokeObjectURL(f.thumb); } catch (e) { /* ignore */ }
         renderChips();
       });
       a.appendChild(x);
@@ -918,6 +1052,26 @@
       }
     });
     input.addEventListener('input', autosize);
+    // Ctrl+V 贴截图；贴的是文字时不拦
+    input.addEventListener('paste', function (e) {
+      var fs = e.clipboardData && e.clipboardData.files;
+      if (!fs || !fs.length) return;
+      var imgs = [].filter.call(fs, function (f) { return /^image\//.test(f.type); });
+      if (!imgs.length) return;
+      e.preventDefault();
+      addImages(imgs);
+    });
+    $('btn-img').addEventListener('click', function () { $('file-img').click(); });
+    $('file-img').addEventListener('change', function () { addImages(this.files); this.value = ''; });
+    var chat = $('screen-chat');
+    chat.addEventListener('dragover', function (e) {
+      var ts = (e.dataTransfer && e.dataTransfer.types) || [];
+      if ([].indexOf.call(ts, 'Files') !== -1) e.preventDefault();
+    });
+    chat.addEventListener('drop', function (e) {
+      var fs = e.dataTransfer && e.dataTransfer.files;
+      if (fs && fs.length) { e.preventDefault(); addImages(fs); }
+    });
     $('btn-send').addEventListener('click', function () { send(); $('input').focus(); });
     $('btn-card').addEventListener('click', function () {
       if (S.pickerMode === 'card') closePicker(); else openPicker('card');

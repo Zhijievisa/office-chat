@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>办公室聊天</title>
-  <link rel="stylesheet" href="./css/chat.css">
+  <link rel="stylesheet" href="./css/chat.css?v=1.1.0">
   <script src="https://p.trellocdn.com/power-up.min.js"></script>
 </head>
 <body>
@@ -82,7 +82,9 @@
         <div class="row">
           <button id="btn-card" title="选中客户的 Trello 卡片，消息会带上卡片链接">＋ 客户卡片</button>
           <button id="btn-at" title="提醒某位同事（对方会收到 Trello 通知）">@</button>
-          <textarea id="input" rows="1" maxlength="4000" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+          <button id="btn-img" title="发图片。也可以在输入框里按 Ctrl+V 直接贴截图，或把图片拖进来">图片</button>
+          <input id="file-img" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+          <textarea id="input" rows="1" maxlength="4000" placeholder="输入消息，Enter 发送，Shift+Enter 换行，Ctrl+V 贴截图"></textarea>
           <button id="btn-send" class="primary">发送</button>
         </div>
         <div id="statusbar">
@@ -96,8 +98,8 @@
     </div>
 
   </div>
-  <script src="./js/config.js"></script>
-  <script src="./js/core.js"></script>
-  <script src="./js/chat.js"></script>
+  <script src="./js/config.js?v=1.1.0"></script>
+  <script src="./js/core.js?v=1.1.0"></script>
+  <script src="./js/chat.js?v=1.1.0"></script>
 </body>
 </html>

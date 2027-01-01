@@ -1,6 +1,6 @@
 /* 办公室聊天 – 配置。这里没有密码，也没有客户资料。 */
 window.OC_CONFIG = {
-  version: '1.0.0',
+  version: '1.1.0',
   appName: '办公室聊天',
 
   // 留空即可：API key 第一次使用时在聊天窗口里粘贴，存在 Trello 里，全所共用。

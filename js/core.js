@@ -242,6 +242,44 @@
         });
       }
       return page(null);
+    },
+    // 把图片传到群聊卡片上。key 和授权放在表单正文里：不进网址，也不需要额外的请求头。
+    attach: function (cred, cardId, file, name) {
+      var fd = new FormData();
+      fd.append('key', cred.key);
+      fd.append('token', cred.token);
+      fd.append('name', name);
+      fd.append('mimeType', file.type || 'application/octet-stream');
+      fd.append('file', file, name);
+      return global.fetch(API + '/cards/' + cardId + '/attachments', {
+        method: 'POST',
+        body: fd,
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer'
+      }).then(function (res) {
+        if (res.ok) return res.json();
+        return res.text().then(function (txt) {
+          throw new ApiError(res.status, String(txt || '').slice(0, 200));
+        });
+      }, function () { throw new ApiError(0, 'network'); });
+    },
+    // 取回一张附件图片。只会发给 Trello 的附件地址，而且只用请求头带授权。
+    fetchImage: function (cred, url) {
+      if (!ATT_URL_RE.test(url)) return Promise.reject(new ApiError(0, 'not-attachment'));
+      if (authMode !== 'header') return Promise.reject(new ApiError(0, 'no-header'));
+      var u = url.replace(/^https:\/\/trello\.com\/1\//, 'https://api.trello.com/1/');
+      return global.fetch(u, {
+        headers: {
+          Authorization: 'OAuth oauth_consumer_key="' + cred.key + '", oauth_token="' + cred.token + '"'
+        },
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer'
+      }).then(function (res) {
+        if (!res.ok) throw new ApiError(res.status, '');
+        return res.blob();
+      }, function () { throw new ApiError(0, 'network'); });
     }
   };
 
@@ -251,9 +289,11 @@
   function unescLabel(s) { return String(s).replace(/\\([\\\[\]])/g, '$1'); }
 
   var CARD_URL_RE = /^https:\/\/trello\.com\/c\/[A-Za-z0-9]+/;
-  var SEG_RE = /\[((?:\\.|[^\]\\\n]){1,300})\]\((https:\/\/[^\s()<>"']{1,500})\)|(https?:\/\/[^\s<>"'，。；！？、（）【】《》]+)|@([A-Za-z0-9_]{2,40})/g;
+  // 只认 Trello 自己的附件地址。别处的图片一律当普通链接，不自动加载。
+  var ATT_URL_RE = /^https:\/\/(?:api\.)?trello\.com\/1\/cards\/[0-9a-f]{24}\/attachments\/[0-9a-f]{24}\/download\/[^\s()<>"'?#]+$/;
+  var SEG_RE = /!\[((?:\\.|[^\]\\\n]){0,300})\]\((https:\/\/[^\s()<>"']{1,800})\)|\[((?:\\.|[^\]\\\n]){1,300})\]\((https:\/\/[^\s()<>"']{1,500})\)|(https?:\/\/[^\s<>"'，。；！？、（）【】《》]+)|@([A-Za-z0-9_]{2,40})/g;
 
-  // 把一条消息拆成几段：普通文字、客户卡片、链接、@某人。只产出数据，不产出 HTML。
+  // 把一条消息拆成几段：普通文字、客户卡片、图片、链接、@某人。只产出数据，不产出 HTML。
   function parse(text) {
     text = String(text == null ? '' : text);
     var out = [];
@@ -267,24 +307,30 @@
       var start = m.index;
       var end = SEG_RE.lastIndex;
       var seg = null;
+      var label;
 
-      if (m[1] !== undefined) {
-        var label = unescLabel(m[1]);
-        seg = CARD_URL_RE.test(m[2])
-          ? { type: 'card', label: label, url: m[2] }
-          : { type: 'link', label: label, url: m[2] };
-      } else if (m[3] !== undefined) {
-        var url = m[3];
+      if (m[2] !== undefined) {
+        label = unescLabel(m[1] || '');
+        seg = ATT_URL_RE.test(m[2])
+          ? { type: 'image', label: label || '图片', url: m[2] }
+          : { type: 'link', label: label || m[2], url: m[2] };
+      } else if (m[4] !== undefined) {
+        label = unescLabel(m[3]);
+        seg = CARD_URL_RE.test(m[4])
+          ? { type: 'card', label: label, url: m[4] }
+          : { type: 'link', label: label, url: m[4] };
+      } else if (m[5] !== undefined) {
+        var url = m[5];
         var trimmed = url.replace(/[.,;:!?)\]]+$/, '');
         end -= (url.length - trimmed.length);
         SEG_RE.lastIndex = end;
         seg = CARD_URL_RE.test(trimmed)
           ? { type: 'card', label: trimmed.replace(/^https:\/\//, ''), url: trimmed }
           : { type: 'link', label: trimmed, url: trimmed };
-      } else if (m[4] !== undefined) {
+      } else if (m[6] !== undefined) {
         var prev = start > 0 ? text.charAt(start - 1) : '';
         if (prev && /[A-Za-z0-9_.@]/.test(prev)) continue; // 邮箱地址里的 @ 不算
-        seg = { type: 'mention', username: m[4] };
+        seg = { type: 'mention', username: m[6] };
       }
 
       if (seg) {
@@ -295,6 +341,27 @@
     }
     pushText(text.slice(last));
     return out;
+  }
+
+  function imageMd(name, url) {
+    var u = String(url).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
+    return '![' + escLabel(name) + '](' + u + ')';
+  }
+
+  var IMG_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+
+  // 给要上传的图片起一个干净的文件名。截图没有名字时用“chat-日期-时间”。
+  function cleanFileName(name, type, now) {
+    var ext = IMG_TYPES[type] || 'png';
+    var base = String(name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '');
+    if (!base || /^image$/i.test(base)) {
+      var d = now || new Date();
+      base = 'chat-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+        '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    } else {
+      base = base.replace(/[^A-Za-z0-9\u4e00-\u9fff._-]+/g, '_').replace(/^[._]+|[._]+$/g, '').slice(0, 60) || 'image';
+    }
+    return base + '.' + ext;
   }
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -342,6 +409,9 @@
     startAuth: startAuth,
     api: api,
     escLabel: escLabel,
+    imageMd: imageMd,
+    cleanFileName: cleanFileName,
+    IMG_TYPES: IMG_TYPES,
     parse: parse,
     hm: hm,
     dayKey: dayKey,

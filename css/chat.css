@@ -153,3 +153,11 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--pil
 .opt .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opt .sub { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .hint { padding: 8px; color: var(--muted); font-size: 12px; }
+
+/* 图片 */
+.imgwrap { display: block; margin: 4px 0 2px; max-width: 100%; line-height: 0; }
+.pic { display: block; width: auto; height: auto; max-width: 260px; max-height: 200px; border-radius: 6px; cursor: zoom-in; background: rgba(9, 30, 66, .08); }
+.picwait { font-size: 12px; opacity: .75; line-height: 1.45; }
+.chip.piclink { display: inline-block; line-height: 1.45; }
+.chip.piclink::before { content: ""; }
+.att.pic img { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; margin-right: 4px; flex: 0 0 22px; }
